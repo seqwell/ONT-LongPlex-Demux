@@ -21,14 +21,14 @@ The pipeline splits into two branches after the input type is determined:
                         ┌─────────────────────────────────────────────┐
                         │              BAM INPUT BRANCH               │
                         │                                             │
-  *.bam files ─────────→ BAM_TO_FASTQ  (for ME check, optional)       │
+  *.bam files ─────────→│ BAM_TO_FASTQ  (for ME check, optional)      │
                         │        ↓                                    │
                         │ CHECK_ME_BBDUK  (ME filter, optional)       │
                         │        ↓                                    │
-                        │  NANOFILT  (quality filter, optional)       │
+                        │ NANOFILT  (quality filter, optional)        │
                         │        ↓                                    │
                         │ FILTER_BAM_BY_FASTQ  (retain passing        │
-                        │   read IDs in raw BAM)                      │
+                        │   read IDs in raw BAM, optional)            │
                         │        ↓                                    │
                         │ DORADO_DEMUX (--no-emit-fastq)              │
                         │        ↓                                    │
