@@ -81,7 +81,7 @@ The pipeline splits into two branches after the input type is determined:
    - **FILTER_BAM_BY_FASTQ** (for bbduk): Filters the raw input BAM to retain only the read IDs that matched the ME adapter check.
    - **NANOFILT**: Quality-filters the ME-matched BAM. The output of NANOFILT is the input to all downstream steps.
 
-2. **DORADO_DEMUX** (BAM mode): Demultiplexes the ME-filtered input BAM using Dorado with custom 96 seqWell Longplex barcode set 1 sequences. Emits per-sample BAM directories (no FASTQ).
+2. **DORADO_DEMUX** (BAM mode): Demultiplexes the ME-filtered input BAM using Dorado with the custom seqWell LongPlex 96-barcode kit (`--kit-name sw`, see [Barcode arrangement](#barcode-arrangement)). A read is assigned to a sample when its barcode is found at **either end** of the read (i7 at one end or i5 at the other); both ends are not required. Emits per-sample BAM directories (no FASTQ).
 
 3. **COMBINE_BARCODES_BAM**: Merges per-barcode BAM files from multiple demux directories into one BAM per barcode.
 
@@ -101,7 +101,7 @@ The pipeline splits into two branches after the input type is determined:
 
 2. **EXTRACT_HEADER**: Extracts FASTQ header fields (`runid`, `ch`, `start_time`, `basecall_model_version_id`, etc.) using awk **before** demultiplexing. Writes a UUID-keyed TSV lookup used by REHEADER_READS to restore original headers after demux.
 
-3. **DORADO_DEMUX** (FASTQ mode): Demultiplexes the ME-filtered, quality-filtered input FASTQs using Dorado with custom 96 seqWell Longplex barcode set 1 sequences. Emits per-sample FASTQ directories (`--emit-fastq`).
+3. **DORADO_DEMUX** (FASTQ mode): Demultiplexes the ME-filtered, quality-filtered input FASTQs using Dorado with the custom seqWell LongPlex 96-barcode kit (`--kit-name sw`, see [Barcode arrangement](#barcode-arrangement)). As in BAM mode, a barcode at **either end** of the read is enough to assign it. Emits per-sample FASTQ directories (`--emit-fastq`).
 
 4. **COMBINE_BARCODES**: Merges per-barcode FASTQ files from multiple demux directories into one FASTQ per barcode.
 
@@ -121,6 +121,31 @@ The pipeline splits into two branches after the input type is determined:
 
 
 <img src="assets/dorado_ont_workflow.png" alt="96-well ONT PacBio Dorado demux Workflow" width="70%">
+
+
+## Barcode arrangement
+
+LongPlex libraries are dual-indexed: each molecule carries an i7 barcode at one end and an i5 barcode at the other. The custom Dorado kit is defined by two files in `assets/`:
+
+- `arrangement.toml`: the kit layout (`name = "sw"`)
+- `barcodes.96.fa`: the barcode sequences
+  - `sw-i7-BC001`–`sw-i7-BC096`: i7 barcodes (10 bp)
+  - `sw-i5-BC001`–`sw-i5-BC096`: i5 barcodes (10 bp)
+
+Record *N* of each set is the i7/i5 pair for sample *N*, so both barcodes of a sample map to the same output, `barcodeNNN`.
+
+Each barcode is located by its flanking sequence, read from the barcode inward toward the insert:
+
+| End | Structure |
+|---|---|
+| i7 | `[i7 10bp][GTCTCGTGGGCTCGG][AGATGTGTATAAGAGACAG][insert]` |
+| i5 | `[i5 10bp][TCGTCGGCAGCGTC][AGATGTGTATAAGAGACAG][insert]` |
+
+Dorado searches both read orientations, so the reverse-complemented forms do not need separate entries.
+
+**Either-end assignment.** A read is classified when Dorado finds a confident barcode at **either** end. If both ends are found, the better-matching end decides. Because i7 #N and i5 #N belong to the same sample, either end alone is enough to identify it. This also keeps reads that lost one end to truncation or low-quality basecalls, which are common in ONT data.
+
+> Requiring a barcode match at both ends is not currently supported; it may be added as an option in a future release.
 
 
 ## Dependencies
@@ -290,7 +315,8 @@ output_directory/
 
 ## Notes on BAM vs FASTQ Mode
 
-- **Both modes** begin with a BBDuk-based ME adapter pre-filter (Step 0). Only reads containing the ME (Mosaic End) adapter are retained for downstream processing, ensuring that non-library reads are excluded before demultiplexing.
+- **Both modes** begin with a BBDuk-based ME adapter pre-filter (step 1). Only reads containing the ME (Mosaic End) adapter are retained for downstream processing, ensuring that non-library reads are excluded before demultiplexing.
+- **Both modes** use the same Dorado barcode arrangement and either-end barcode assignment (see [Barcode arrangement](#barcode-arrangement)).
 - **BAM input** converts the raw BAM to FASTQ for ME checking, then filters the raw BAM by the matched read IDs, and passes the result through NANOFILT quality filtering before handing off to Dorado. After demux, reads are converted back to FASTQ for Cutadapt trimming, then the demux BAM is filtered again by the trimmed read IDs. This keeps the final BAM consistent with the FASTQ output — reads removed by Cutadapt (too short, ME-tagged) are also removed from the BAM.
 - **FASTQ input** runs ME checking and NANOFILT quality filtering before demux. Read headers are extracted from the ME/quality-filtered FASTQ *before* demuxing so that original ONT metadata tags can be restored after Dorado reassigns them during demux. No BAM files are produced in this mode.
 - The FASTQ-internal processing approach (converting BAM→FASTQ before Cutadapt) avoids reliance on Cutadapt's unreliable BAM support for unaligned ONT reads.
