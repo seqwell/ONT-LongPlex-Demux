@@ -12,7 +12,7 @@ process CHECK_ME_BBDUK {
     output:
     tuple val(sample_id), path("${sample_id}.matched.fastq.gz"),   emit: matched
     tuple val(sample_id), path("${sample_id}.unmatched.fastq.gz"), emit: unmatched
-    path  "${sample_id}.stats.2_error.txt",                         emit: stats
+    path  "${sample_id}.stats.3_error.txt",                         emit: stats
     path  "${sample_id}.log",                                       emit: log
 
     script:
@@ -23,10 +23,10 @@ process CHECK_ME_BBDUK {
         out=${sample_id}.unmatched.fastq \\
         outm=${sample_id}.matched.fastq \\
         k=19 \\
-        hdist=2 \\
+        hdist=3 \\
         maskmiddle=f \\
         overwrite=t \\
-        stats=${sample_id}.stats.2_error.txt \\
+        stats=${sample_id}.stats.3_error.txt \\
         2>> ${sample_id}.log
 
     gzip ${sample_id}.matched.fastq
