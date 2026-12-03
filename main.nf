@@ -32,57 +32,84 @@ workflow {
     barcode_fasta    = file(params.barcodes)
     arrangement_toml = file(params.arrangement_toml)
 
+    // ---------------------------------------------------------------
+    // Pre-demux filters (both off by default)
+    //   --me_filter true        run BBDuk ME filter
+    //   --quality_filter true   run NanoFilt quality filter
+    // ---------------------------------------------------------------
+    def any_filter = params.me_filter || params.quality_filter
+    log.info "Pre-demux filters: ME filter (BBDuk, hdist=${params.me_hdist}) = ${params.me_filter ? 'ON' : 'OFF'}; " +
+             "quality filter (NanoFilt, Q>=${params.min_qscore}) = ${params.quality_filter ? 'ON' : 'OFF'}"
+
     // ================================================================
-    //  BAM INPUT BRANCH — Step 0: convert raw BAM → FASTQ → ME filter → filter BAM
+    //  BAM INPUT BRANCH — Step 0: raw BAM → FASTQ → [ME filter] → [NANOFILT] → filter raw BAM
     // ================================================================
     if (use_bam) {
-        log.info "data_type=bam  →  BAM input: BAM-to-FASTQ → ME filter → filter raw BAM → dorado demux (BAM) → BAM-to-FASTQ → cutadapt → filter demux-BAM by cutadapt-FASTQ read IDs"
+        log.info "data_type=bam  →  BAM input: BAM-to-FASTQ → [ME filter] → [nanofilt] → filter raw BAM → dorado demux (BAM) → BAM-to-FASTQ → cutadapt → filter demux-BAM by cutadapt-FASTQ read IDs"
 
         raw_bam_ch = channel.fromPath(params.input + "/*.bam")
                        .map { it -> tuple(it.baseName, it) }
 
-        // -----------------------------------------------------------
-        // Step 0a (BAM): Convert raw input BAM → FASTQ for ME check
-        // -----------------------------------------------------------
-        BAM_TO_FASTQ_for_bbduk(raw_bam_ch)
+        if (any_filter) {
+            // -------------------------------------------------------
+            // Step 0a (BAM): Convert raw input BAM → FASTQ for filtering
+            // -------------------------------------------------------
+            BAM_TO_FASTQ_for_bbduk(raw_bam_ch)
+            def pre_fq_ch = BAM_TO_FASTQ_for_bbduk.out.fastq
 
-        // -----------------------------------------------------------
-        // Step 0b (BAM): Check ME adapter presence on raw FASTQ
-        // -----------------------------------------------------------
-        CHECK_ME_BBDUK(BAM_TO_FASTQ_for_bbduk.out.fastq)
-        
-        NANOFILT(CHECK_ME_BBDUK.out.matched)
+            // -------------------------------------------------------
+            // Step 0b (BAM): [optional] keep only ME-containing reads
+            // -------------------------------------------------------
+            if (params.me_filter) {
+                CHECK_ME_BBDUK(pre_fq_ch)
+                pre_fq_ch = CHECK_ME_BBDUK.out.matched
+            }
 
-        // -----------------------------------------------------------
-        // Step 0c (BAM): Filter raw BAM to only ME-matched nanofilt filtered read IDs
-        //   Reuses FILTER_BAM_BY_FASTQ: tuple(sample_id, bam, matched_fastq)
-        // -----------------------------------------------------------
-      
-        me_filter_bam_ch = raw_bam_ch.join(NANOFILT.out, by: 0)
+            // -------------------------------------------------------
+            // Step 0c (BAM): [optional] quality filter
+            // -------------------------------------------------------
+            if (params.quality_filter) {
+                pre_fq_ch = NANOFILT(pre_fq_ch)
+            }
 
-        FILTER_BAM_BY_FASTQ_for_bbduk(me_filter_bam_ch)
+            // -------------------------------------------------------
+            // Step 0d (BAM): Filter raw BAM to the read IDs that passed
+            //   Reuses FILTER_BAM_BY_FASTQ: tuple(sample_id, bam, passed_fastq)
+            // -------------------------------------------------------
+            FILTER_BAM_BY_FASTQ_for_bbduk(raw_bam_ch.join(pre_fq_ch, by: 0))
 
-        // ME-filtered BAM is the input to the rest of the BAM pipeline
-        input_ch = FILTER_BAM_BY_FASTQ_for_bbduk.out.seqwell_bam
+            // Filtered BAM is the input to the rest of the BAM pipeline
+            input_ch = FILTER_BAM_BY_FASTQ_for_bbduk.out.seqwell_bam
+        } else {
+            // No pre-demux filters: raw BAM goes straight to dorado
+            input_ch = raw_bam_ch
+        }
 
     // ================================================================
-    //  FASTQ INPUT BRANCH — Step 0: ME filter → NANOFILT
+    //  FASTQ INPUT BRANCH — Step 0: [ME filter] → [NANOFILT]
     // ================================================================
     } else {
-        log.info "data_type=fastq  →  FASTQ input: ME filter → nanofilt → extract headers → dorado demux → reheader → cutadapt → FASTQ output only (no BAM created)"
+        log.info "data_type=fastq  →  FASTQ input: [ME filter] → [nanofilt] → extract headers → dorado demux → reheader → cutadapt → FASTQ output only (no BAM created)"
 
         raw_fastq_ch = channel.fromPath(params.input + "/*.fastq.gz")
                          .map { it -> tuple(it.baseName.replace(".fastq", ""), it) }
 
-        // -----------------------------------------------------------
-        // Step 0a (FASTQ): Check ME adapter presence on raw FASTQ
-        // -----------------------------------------------------------
-        CHECK_ME_BBDUK(raw_fastq_ch)
+        input_ch = raw_fastq_ch
 
         // -----------------------------------------------------------
-        // Step 0b (FASTQ): Quality filter ME-matched reads
+        // Step 0a (FASTQ): [optional] keep only ME-containing reads
         // -----------------------------------------------------------
-        input_ch = NANOFILT(CHECK_ME_BBDUK.out.matched)
+        if (params.me_filter) {
+            CHECK_ME_BBDUK(input_ch)
+            input_ch = CHECK_ME_BBDUK.out.matched
+        }
+
+        // -----------------------------------------------------------
+        // Step 0b (FASTQ): [optional] quality filter
+        // -----------------------------------------------------------
+        if (params.quality_filter) {
+            input_ch = NANOFILT(input_ch)
+        }
     }
 
 

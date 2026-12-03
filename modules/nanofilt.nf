@@ -8,7 +8,7 @@ process NANOFILT {
     
      script:
      """
-     gunzip -c $fq | NanoFilt -q 9   | gzip > ${pair_id}.filtered.fastq.gz
+     gunzip -c $fq | NanoFilt -q ${params.min_qscore}   | gzip > ${pair_id}.filtered.fastq.gz
      """
   
   

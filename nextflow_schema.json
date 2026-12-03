@@ -79,6 +79,29 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1
+                },
+                "me_filter": {
+                    "description": "Run the BBDuk ME pre-filter: keep only reads containing the 19 bp ME. Off by default; set to true to turn it on.",
+                    "default": false,
+                    "type": "boolean"
+                },
+                "me_hdist": {
+                    "description": "Maximum mismatches allowed in the 19 bp ME for the BBDuk pre-filter (BBDuk hdist).",
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                },
+                "quality_filter": {
+                    "description": "Run the NanoFilt quality pre-filter: keep only reads with mean quality >= min_qscore. Off by default; set to true to turn it on.",
+                    "default": false,
+                    "type": "boolean"
+                },
+                "min_qscore": {
+                    "description": "Minimum mean read quality for the NanoFilt pre-filter.",
+                    "default": 9,
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "required": [
