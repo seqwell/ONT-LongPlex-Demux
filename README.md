@@ -28,7 +28,7 @@ The pipeline splits into two branches after the input type is determined:
                         │ FILTER_BAM_BY_FASTQ  (retain ME-matched     │
                         │   read IDs in raw BAM)                      │
                         │        ↓                                    │
-                        │  NANOFILT  (quality filter ME-matched reads) │
+                        │  NANOFILT  (quality filter ME-matched reads)│
                         │        ↓                                    │
                         │ DORADO_DEMUX (--no-emit-fastq)              │
                         │        ↓                                    │
@@ -49,7 +49,7 @@ The pipeline splits into two branches after the input type is determined:
                         │                                             │
   *.fastq.gz files ────→ CHECK_ME_BBDUK  (ME adapter filter)          │
                         │        ↓                                    │
-                        │  NANOFILT  (quality filter ME-matched reads) │
+                        │  NANOFILT  (quality filter ME-matched reads)│
                         │        ↓                                    │
                         │  EXTRACT_HEADER  (awk → uuid_tags.tsv)      │
                         │        ↓                                    │
