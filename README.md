@@ -11,7 +11,7 @@ output:
 
 
 
-This Nextflow pipeline demultiplexes 96-well PacBio data run on Oxford Nanopore Technologies (ONT) machines using Dorado. It accepts either **BAM** or **FASTQ** input and follows a branching processing strategy depending on input type, producing cleaned **FASTQ** output files (and filtered **BAM** output for BAM input) with QC reports.
+This Nextflow pipeline demultiplexes 96-well LongPlex data run on Oxford Nanopore Technologies (ONT) machines using Dorado. It accepts either **BAM** or **FASTQ** input and follows a branching processing strategy depending on input type, producing cleaned **FASTQ** output files (and filtered **BAM** output for BAM input) with QC reports.
 
 ## Pipeline Overview
 
