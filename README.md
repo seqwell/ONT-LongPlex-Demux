@@ -134,7 +134,14 @@ LongPlex libraries are dual-indexed: each molecule carries an i7 barcode at one 
   - `sw-i7-BC001`–`sw-i7-BC096`: i7 barcodes (10 bp)
   - `sw-i5-BC001`–`sw-i5-BC096`: i5 barcodes (10 bp)
 
-Record *N* of each set is the i7/i5 pair for sample *N*, so both barcodes of a sample map to the same output, `barcodeNNN`.
+Each sample has a matched i7/i5 pair with the same number. For example, sample 001 uses `sw-i7-BC001` and `sw-i5-BC001`. Dorado assigns a read to sample 001 if it finds either of these barcodes, and the reads are written to `barcode001`.
+
+| Sample | i7 barcode | i5 barcode | Output |
+|---|---|---|---|
+| 001 | `sw-i7-BC001` | `sw-i5-BC001` | `barcode001` |
+| 002 | `sw-i7-BC002` | `sw-i5-BC002` | `barcode002` |
+| … | … | … | … |
+| 096 | `sw-i7-BC096` | `sw-i5-BC096` | `barcode096` |
 
 Each barcode is located by its flanking sequence, read from the barcode inward toward the insert:
 
