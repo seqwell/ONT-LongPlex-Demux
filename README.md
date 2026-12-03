@@ -21,7 +21,7 @@ The pipeline splits into two branches after the input type is determined:
                         ┌─────────────────────────────────────────────┐
                         │              BAM INPUT BRANCH               │
                         │                                             │
-  *.bam files ─────────→ BAM_TO_FASTQ  (for ME check)                 │
+  *.bam files ─────────→ BAM_TO_FASTQ  (for ME check, optional)       │
                         │        ↓                                    │
                         │ CHECK_ME_BBDUK  (ME filter, optional)       │
                         │        ↓                                    │
@@ -76,7 +76,7 @@ The pipeline splits into two branches after the input type is determined:
 ### BAM Input Steps
 
 1. **ME Adapter Pre-filter (BAM)**:
-   - **BAM_TO_FASTQ** (for bbduk): Converts the raw input BAM to FASTQ so reads can be scanned for ME adapter presence.
+   - **BAM_TO_FASTQ** (for bbduk): Converts the raw input BAM to FASTQ so reads can be checked by the ME and/or quality filters. Runs only when `--me_filter true` or `--quality_filter true`; skipped when both are off (the default).
    - **CHECK_ME_BBDUK** (optional, off by default): Runs BBDuk on the raw FASTQ to identify reads containing the 19 bp ME (Mosaic End) sequence `AGATGTGTATAAGAGACAG`, allowing up to **3 mismatches** by default (`k=19`, `hdist=3`). Only matched reads are carried forward. Turn on with `--me_filter true` (see [Filter settings](#filter-settings)).
    - **NANOFILT** (optional, off by default): Keeps reads with a mean read quality of **Q9 or higher** by default (`NanoFilt -q 9`). Turn on with `--quality_filter true`.
    - **FILTER_BAM_BY_FASTQ** (for bbduk): Filters the raw input BAM to retain only the read IDs that passed the filters above. The filtered BAM is the input to all downstream steps.
