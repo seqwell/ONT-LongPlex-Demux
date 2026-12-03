@@ -77,9 +77,9 @@ The pipeline splits into two branches after the input type is determined:
 
 1. **ME Adapter Pre-filter (BAM)**:
    - **BAM_TO_FASTQ** (for bbduk): Converts the raw input BAM to FASTQ so reads can be scanned for ME adapter presence.
-   - **CHECK_ME_BBDUK**: Runs BBDuk on the raw FASTQ to identify reads containing the ME (Mosaic End) adapter. Only matched reads are carried forward.
+   - **CHECK_ME_BBDUK**: Runs BBDuk on the raw FASTQ to identify reads containing the 19 bp ME (Mosaic End) sequence `AGATGTGTATAAGAGACAG`, allowing up to **3 mismatches** (`k=19`, `hdist=3`). Only matched reads are carried forward (see [Filter settings](#filter-settings)).
    - **FILTER_BAM_BY_FASTQ** (for bbduk): Filters the raw input BAM to retain only the read IDs that matched the ME adapter check.
-   - **NANOFILT**: Quality-filters the ME-matched BAM. The output of NANOFILT is the input to all downstream steps.
+   - **NANOFILT**: Keeps ME-matched reads with a mean read quality of **Q9 or higher** (`NanoFilt -q 9`). The output of NANOFILT is the input to all downstream steps.
 
 2. **DORADO_DEMUX** (BAM mode): Demultiplexes the ME-filtered input BAM using Dorado with the custom seqWell LongPlex 96-barcode kit (`--kit-name sw`, see [Barcode arrangement](#barcode-arrangement)). A read is assigned to a sample when its barcode is found at **either end** of the read (i7 at one end or i5 at the other); both ends are not required. Emits per-sample BAM directories (no FASTQ).
 
@@ -96,8 +96,8 @@ The pipeline splits into two branches after the input type is determined:
 ### FASTQ Input Steps
 
 1. **ME Adapter Pre-filter (FASTQ)**:
-   - **CHECK_ME_BBDUK**: Runs BBDuk on the raw input FASTQ to identify reads containing the ME (Mosaic End) adapter. Only matched reads are carried forward.
-   - **NANOFILT**: Quality-filters the ME-matched reads. The output of NANOFILT is the input to all downstream steps.
+   - **CHECK_ME_BBDUK**: Runs BBDuk on the raw input FASTQ to identify reads containing the 19 bp ME (Mosaic End) sequence `AGATGTGTATAAGAGACAG`, allowing up to **3 mismatches** (`k=19`, `hdist=3`). Only matched reads are carried forward (see [Filter settings](#filter-settings)).
+   - **NANOFILT**: Keeps ME-matched reads with a mean read quality of **Q9 or higher** (`NanoFilt -q 9`). The output of NANOFILT is the input to all downstream steps.
 
 2. **EXTRACT_HEADER**: Extracts FASTQ header fields (`runid`, `ch`, `start_time`, `basecall_model_version_id`, etc.) using awk **before** demultiplexing. Writes a UUID-keyed TSV lookup used by REHEADER_READS to restore original headers after demux.
 
@@ -146,6 +146,19 @@ Dorado searches both read orientations, so the reverse-complemented forms do not
 **Either-end assignment.** A read is classified when Dorado finds a confident barcode at **either** end. If both ends are found, the better-matching end decides. Because i7 #N and i5 #N belong to the same sample, either end alone is enough to identify it. This also keeps reads that lost one end to truncation or low-quality basecalls, which are common in ONT data.
 
 > Requiring a barcode match at both ends is not currently supported; it may be added as an option in a future release.
+
+
+## Filter settings
+
+| Step | Tool | Setting | What it does |
+|---|---|---|---|
+| ME pre-filter | BBDuk (`CHECK_ME_BBDUK`) | `k=19`, `hdist=3`, `maskmiddle=f` | Keeps reads containing the full 19 bp ME (`AGATGTGTATAAGAGACAG`) with up to 3 mismatches, in either orientation. Reads without ME are not library molecules and are dropped before demux. Stats are written to `<sample>.stats.3_error.txt`. |
+| Quality filter | NanoFilt (`NANOFILT`) | `-q 9` | Keeps reads with mean read quality ≥ Q9. |
+| Barcode assignment | Dorado (`DORADO_DEMUX`) | `max_barcode_penalty = 1`, `midstrand_flank_score = 0.95` | Barcode must match with at most 1 edit; reads with a full internal linker+ME (chimeras) are left unclassified. |
+| ME trimming | Cutadapt (`CUTADAPT_TRIM`) step 1 | `--length_filter` (default `150`) | Trims ME from the 5′ end and drops reads shorter than the minimum length. |
+| Residual ME removal | Cutadapt (`CUTADAPT_TRIM`) step 2 | `--error_rate` (default `0.12`) | Any read that still contains ME anywhere is moved to `.ME.tagged.fastq.gz` and excluded from the final output. |
+
+Of these, the minimum length and the residual-ME error rate can be set at run time (`--length_filter`, `--error_rate`). The BBDuk, NanoFilt and Dorado settings are fixed in the module files and `assets/arrangement.toml`.
 
 
 ## Dependencies
