@@ -3,7 +3,7 @@ output:
   html_document: default
   word_document: default
 ---
-# nextflow-ont-pacbio-demux
+# nextflow-ont-LongPlex-demux
 
 
 [![Nextflow Workflow Tests](https://github.com/seqwell/ONT-Pacbio-Demux/actions/workflows/nextflow-ci.yml/badge.svg?branch=main)](https://github.com/seqwell/ONT-Pacbio-Demux/actions/workflows/nextflow-ci.yml?query=branch%3Amain)
