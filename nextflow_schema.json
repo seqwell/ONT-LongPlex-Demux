@@ -74,7 +74,7 @@
                     "minimum": 50
                 },
                 "error_rate": {
-                    "description": "Error rate threshold used by CUTADAPT_TRIM to filter reads with residual ME adapter sequence.",
+                    "description": "Error rate used by CUTADAPT_FILTER to detect ME or P5 (either orientation) anywhere in a demuxed read; matching reads are set aside as ME-tagged.",
                     "default": 0.12,
                     "type": "number",
                     "minimum": 0,

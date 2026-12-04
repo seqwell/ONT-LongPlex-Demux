@@ -10,6 +10,8 @@ process COMBINE_BARCODES {
     path("output_fastq/*"), emit: fastq
 
     script:
+    // Searches each *_Demux_fastq dir recursively and accepts .fastq or .fastq.gz,
+    // so it works with both the flat (dorado 1.x) and nested output layouts.
     """
     #!/bin/bash
     set -euo pipefail
@@ -19,21 +21,18 @@ process COMBINE_BARCODES {
     dirs=( *_Demux_fastq )
     (( \${#dirs[@]} )) || { echo "No Demux_fastq directories found" >&2; exit 1; }
 
+    find -L "\${dirs[@]}" -type f \\( -name '*.fastq' -o -name '*.fastq.gz' \\) | sort > all_fastq.txt
+
     for i in \$(seq -w 001 384); do
-        files=()
-        for d in "\${dirs[@]}"; do
-            for f in "\$d"/*_sw_barcode\${i}.fastq; do files+=("\$f"); done
-        done
+        mapfile -t files < <(grep -E "_sw_barcode\${i}\\.fastq(\\.gz)?\$" all_fastq.txt || true)
         if (( \${#files[@]} )); then
-            cat "\${files[@]}" | gzip > "output_fastq/barcode\${i}.fastq.gz"
+            for f in "\${files[@]}"; do gzip -cdf "\$f"; done | gzip > "output_fastq/barcode\${i}.fastq.gz"
         fi
     done
 
-    files=()
-    for d in "\${dirs[@]}"; do
-        for f in "\$d"/*_unclassified.fastq; do files+=("\$f"); done
-    done
-    (( \${#files[@]} )) && cat "\${files[@]}" | gzip > "output_fastq/unclassified.fastq.gz" || true
+    mapfile -t files < <(grep -E "unclassified\\.fastq(\\.gz)?\$" all_fastq.txt || true)
+    if (( \${#files[@]} )); then
+        for f in "\${files[@]}"; do gzip -cdf "\$f"; done | gzip > "output_fastq/unclassified.fastq.gz"
+    fi
     """
 }
-

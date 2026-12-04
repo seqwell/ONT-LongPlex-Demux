@@ -36,10 +36,10 @@ The pipeline splits into two branches after the input type is determined:
                         │        ↓                                    │
                         │  BAM_TO_FASTQ  (samtools)                   │
                         │        ↓                                    │
-                        │  CUTADAPT_TRIM                              │
+                        │  CUTADAPT_FILTER                            │
                         │        ↓                                    │
                         │  FILTER_BAM_BY_FASTQ  (samtools)            │
-                        │  (subset demux BAM by trimmed FASTQ IDs)    │
+                        │  (subset demux BAM by filtered FASTQ IDs)   │
                         │        ↓                                    │
                         │  FASTQ + filtered BAM outputs               │
                         └─────────────────────────────────────────────┘
@@ -59,7 +59,7 @@ The pipeline splits into two branches after the input type is determined:
                         │        ↓                                    │
                         │  REHEADER_READS (restore original ONT tags) │
                         │        ↓                                    │
-                        │  CUTADAPT_TRIM                              │
+                        │  CUTADAPT_FILTER                            │
                         │        ↓                                    │
                         │  FASTQ outputs only (no BAM created)        │
                         └─────────────────────────────────────────────┘
@@ -88,11 +88,12 @@ The pipeline splits into two branches after the input type is determined:
 
 4. **BAM_TO_FASTQ**: Converts each per-barcode demuxed BAM to FASTQ using samtools. This FASTQ is used as input to Cutadapt. No header extraction step is needed for BAM input.
 
-5. **CUTADAPT_TRIM**: Two-step adapter trimming on the converted FASTQ:
-   - Step 1: Trims ME (Mosaic End) adapters from the 5′ end and filters by minimum read length.
-   - Step 2: Detects any remaining ME sequence anywhere in the read; reads with ME are written to `.ME.tagged.fastq.gz` (removed from final output), clean reads to `.seqWell.fastq.gz`.
+5. **CUTADAPT_FILTER**: Filters the converted FASTQ; no bases are trimmed. Dorado has already trimmed the barcode and its linker+ME flank at the end(s) where it found them.
+   - Step 1: Removes reads shorter than `--length_filter` (default 150 bp).
+   - Step 2: Reads that still contain ME or P5, in either orientation, anywhere in the read (up to `--error_rate`), are written to `.ME.tagged.fastq.gz` and removed from the final output. Most of these are chimeras, whose second molecule would otherwise be counted under the wrong barcode. Clean reads go to `.seqWell.fastq.gz`.
+   - Step 3: Output files with no reads are not written.
 
-6. **FILTER_BAM_BY_FASTQ**: Subsets the demux BAM to retain only reads whose names appear in the trimmed FASTQ. This propagates cutadapt adapter/length/ME-tag filtering back onto the BAM. Keys are matched on bare barcode ID (e.g. `barcode001`).
+6. **FILTER_BAM_BY_FASTQ**: Subsets the demux BAM to retain only reads whose names appear in the filtered FASTQ. This propagates the cutadapt length and ME/P5 filtering back onto the BAM. Keys are matched on bare barcode ID (e.g. `barcode001`).
 
 ### FASTQ Input Steps
 
@@ -109,11 +110,11 @@ The pipeline splits into two branches after the input type is determined:
 
 5. **REHEADER_READS**: Restores original ONT read header metadata to each per-barcode FASTQ by joining on read UUID against the TSV from EXTRACT_HEADER.
 
-6. **CUTADAPT_TRIM**: Two-step adapter trimming on the reheadered FASTQ (same logic as BAM branch). No BAM files are created for FASTQ input.
+6. **CUTADAPT_FILTER**: Length and residual ME/P5 filtering on the reheadered FASTQ (same logic as the BAM branch). No BAM files are created for FASTQ input.
 
 ### Shared Downstream QC (Both Branches)
 
-7. **DEMUX_SUMMARIZE**: Generates a per-barcode read count summary CSV from the trimmed FASTQs. Only barcodes matching `barcode*` or `unknown` are passed forward.
+7. **DEMUX_SUMMARIZE**: Generates a per-barcode read count summary CSV from the filtered FASTQs. Only barcodes matching `barcode*` or `unknown` are passed forward.
 
 8. **READ_LENGTH**: Calculates and plots read length distributions per barcode.
 
@@ -150,7 +151,7 @@ Each barcode is located by its flanking sequence, read from the barcode inward t
 | i7 | `[i7 10bp][GTCTCGTGGGCTCGG][AGATGTGTATAAGAGACAG][insert]` |
 | i5 | `[i5 10bp][TCGTCGGCAGCGTC][AGATGTGTATAAGAGACAG][insert]` |
 
-Dorado searches both read orientations, so the reverse-complemented forms do not need separate entries.
+A molecule can be read from either end. Dorado checks each barcode as written at the start of the read and as its reverse complement at the end of the read, so no reverse-complement entries are needed in the TOML or barcode FASTA.
 
 **Either-end assignment.** A read is classified when Dorado finds a confident barcode at **either** end. If both ends are found, the better-matching end decides. Because i7 #N and i5 #N belong to the same sample, either end alone is enough to identify it. This also keeps reads that lost one end to truncation or low-quality basecalls, which are common in ONT data.
 
@@ -163,11 +164,11 @@ Dorado searches both read orientations, so the reverse-complemented forms do not
 |---|---|---|---|
 | ME pre-filter (optional) | BBDuk (`CHECK_ME_BBDUK`) | `--me_filter` (default `false`), `--me_hdist` (default `3`); fixed `k=19`, `maskmiddle=f` | Keeps reads containing the full 19 bp ME (`AGATGTGTATAAGAGACAG`) with up to `me_hdist` mismatches, in either orientation. Reads without ME are not library molecules and are dropped before demux. Stats are written to `<sample>.stats.<me_hdist>_error.txt`. |
 | Quality filter (optional) | NanoFilt (`NANOFILT`) | `--quality_filter` (default `false`), `--min_qscore` (default `9`) | Keeps reads with mean read quality ≥ `min_qscore`. |
-| Barcode assignment | Dorado (`DORADO_DEMUX`) | `max_barcode_penalty = 1`, `midstrand_flank_score = 0.95` | Barcode must match with at most 1 edit; reads with a full internal linker+ME (chimeras) are left unclassified. |
-| ME trimming | Cutadapt (`CUTADAPT_TRIM`) step 1 | `--length_filter` (default `150`) | Trims ME from the 5′ end and drops reads shorter than the minimum length. |
-| Residual ME removal | Cutadapt (`CUTADAPT_TRIM`) step 2 | `--error_rate` (default `0.12`) | Any read that still contains ME anywhere is moved to `.ME.tagged.fastq.gz` and excluded from the final output. |
+| Barcode assignment | Dorado (`DORADO_DEMUX`) | `max_barcode_penalty = 1`, `min_barcode_penalty_dist = 1`, `min_separation_only_dist = 2`, `midstrand_flank_score = 0.95` | A barcode within 1 edit is assigned if it beats the next-best barcode; a barcode with more errors is assigned only if it beats the next-best by at least 2 edits. Reads with a full internal linker+ME (chimeras) are left unclassified. |
+| Length filter | Cutadapt (`CUTADAPT_FILTER`) step 1 | `--length_filter` (default `150`) | Drops reads shorter than the minimum length. No trimming; Dorado has already removed the barcode and its linker+ME flank. |
+| Residual ME/P5 removal | Cutadapt (`CUTADAPT_FILTER`) step 2 | `--error_rate` (default `0.12`); fixed `-O 19` | Any read that still contains ME (`AGATGTGTATAAGAGACAG`) or P5 (`AATGATACGGCGACCACCGAGATCTACAC`), in either orientation and anywhere in the read, is moved to `.ME.tagged.fastq.gz` and excluded from the final output. With 0.12, up to 2 errors are allowed in a full ME and 3 in a full P5. |
 
-The two pre-demux filters are off by default and can each be turned on (`--me_filter true`, `--quality_filter true`), and their thresholds set at run time (`--me_hdist`, `--min_qscore`). The Cutadapt minimum length and residual-ME error rate are set with `--length_filter` and `--error_rate`. The Dorado settings are fixed in `assets/arrangement.toml`.
+The two pre-demux filters are off by default and can each be turned on (`--me_filter true`, `--quality_filter true`), and their thresholds set at run time (`--me_hdist`, `--min_qscore`). The Cutadapt minimum length and residual ME/P5 error rate are set with `--length_filter` and `--error_rate`. The Dorado settings are fixed in `assets/arrangement.toml`.
 
 
 ## Dependencies
@@ -180,12 +181,12 @@ The two pre-demux filters are off by default and can each be turned on (`--me_fi
 | Process | Container |
 |---|---|
 | CHECK_ME_BBDUK | `quay.io/biocontainers/bbtools:39.01--h5c4e2a8_1` |
-| DORADO_DEMUX | `genomicpariscentre/dorado:1.1.1` |
+| DORADO_DEMUX | `ontresearch/dorado:sha9809639e07a927bcc0f584dadd5e59674cf59f3f` (dorado 2.1.1) |
 | COMBINE_BARCODES | `ubuntu:20.04` |
 | COMBINE_BARCODES_BAM | `quay.io/biocontainers/samtools:1.21--h50ea8bc_0` |
 | EXTRACT_HEADER | `quay.io/biocontainers/pysam:0.22.0--py39hcada746_0` |
 | REHEADER_READS | `seqwell/python:v2.0` |
-| CUTADAPT_TRIM | `quay.io/biocontainers/cutadapt:5.0--py310h1fe012e_0` |
+| CUTADAPT_FILTER | `quay.io/biocontainers/cutadapt:5.0--py310h1fe012e_0` |
 | BAM_TO_FASTQ | `quay.io/biocontainers/samtools:1.21--h50ea8bc_0` |
 | FILTER_BAM_BY_FASTQ | `quay.io/biocontainers/samtools:1.21--h50ea8bc_0` |
 | NANOFILT | `quay.io/biocontainers/nanofilt:2.8.0--py_0` |
@@ -227,7 +228,7 @@ Path to the barcode arrangement TOML for Dorado. Defaults to `assets/arrangement
 Minimum read length to retain after trimming. Default: `150`.
 
 #### `--error_rate`
-Error rate threshold used to filter out reads with ME in **CUTADAPT_TRIM**. Default: `0.12`.
+Error rate used by **CUTADAPT_FILTER** to detect ME or P5 (either orientation) anywhere in a demuxed read; matching reads are set aside as ME-tagged. Default: `0.12`.
 
 ### Optional Filter Parameters
 
@@ -323,6 +324,15 @@ nextflow run main.nf \
 
 
 
+## Run Messages
+
+The pipeline prints two summaries to the console and to `.nextflow.log`:
+
+- **At the start:** the parameters used. That covers input, output, pool ID, barcode files, the pre-demux filters (on/off and their thresholds), the CUTADAPT_FILTER settings, the Dorado container, and the scoring values read from `arrangement.toml`. It also prints the pipeline revision, Nextflow version, profile and command line.
+- **At the end:** whether the run completed or failed, start and finish times, duration and task counts, plus the same parameters.
+  - On success, it lists where each output is (demux report, FASTQ, BAM, ME/P5-tagged reads, read-length plots, MultiQC).
+  - On failure, it shows the first lines of the error, the work directory, and the command to resume with `-resume`.
+
 ## Expected Outputs
 
 ```
@@ -339,7 +349,7 @@ output_directory/
 │   └── ...
 ├── demuxed_bam/                            # BAM output (BAM input mode only)
 │   ├── barcode001/
-│   │   └── barcode001.seqWell.bam          # Demux BAM filtered by trimmed FASTQ read IDs
+│   │   └── barcode001.seqWell.bam          # Demux BAM filtered by filtered FASTQ read IDs
 │   ├── barcode002/
 │   │   └── barcode002.seqWell.bam
 │   └── ...
@@ -365,7 +375,7 @@ output_directory/
 
 - **Both modes** can start with a BBDuk-based ME adapter pre-filter and a NanoFilt quality filter (step 1). Both are off by default; turn them on with `--me_filter true` and `--quality_filter true`. When on, only reads containing the ME (Mosaic End) adapter and passing the quality threshold are retained, so non-library reads are excluded before demultiplexing.
 - **Both modes** use the same Dorado barcode arrangement and either-end barcode assignment (see [Barcode arrangement](#barcode-arrangement)).
-- **BAM input** converts the raw BAM to FASTQ for ME checking, then filters the raw BAM by the matched read IDs, and passes the result through NANOFILT quality filtering before handing off to Dorado. After demux, reads are converted back to FASTQ for Cutadapt trimming, then the demux BAM is filtered again by the trimmed read IDs. This keeps the final BAM consistent with the FASTQ output — reads removed by Cutadapt (too short, ME-tagged) are also removed from the BAM.
+- **BAM input** converts the raw BAM to FASTQ for ME checking, then filters the raw BAM by the matched read IDs, and passes the result through NANOFILT quality filtering before handing off to Dorado. After demux, reads are converted back to FASTQ for Cutadapt filtering, then the demux BAM is filtered again by the passing read IDs. This keeps the final BAM consistent with the FASTQ output — reads removed by Cutadapt (too short, ME-tagged) are also removed from the BAM.
 - **FASTQ input** runs ME checking and NANOFILT quality filtering before demux. Read headers are extracted from the ME/quality-filtered FASTQ *before* demuxing so that original ONT metadata tags can be restored after Dorado reassigns them during demux. No BAM files are produced in this mode.
 - The FASTQ-internal processing approach (converting BAM→FASTQ before Cutadapt) avoids reliance on Cutadapt's unreliable BAM support for unaligned ONT reads.
 - Barcode ID matching throughout the pipeline is keyed on the bare barcode label (e.g. `barcode001`), stripped of any filename suffixes, to ensure consistent joins between modules.
