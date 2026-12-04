@@ -6,7 +6,9 @@
 #
 # Every flank below is written 5'->3' as read from the barcode inward
 # toward the insert:  [barcode][linker][ME][insert ...]
-# Dorado searches the opposite strand by itself, so no RC entries are needed.
+# A molecule can be read from either end. Dorado checks each barcode as written
+# at the start of the read and as its reverse complement at the end of the read,
+# so no RC entries are needed in the TOML or barcode FASTA.
 #
 # ME (Mosaic End)    = AGATGTGTATAAGAGACAG   (RC CTGTCTCTTATACACATCT)
 # i7 linker          = GTCTCGTGGGCTCGG       (RC CCGAGCCCACGAGAC)
