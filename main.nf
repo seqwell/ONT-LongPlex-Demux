@@ -39,6 +39,27 @@ def doradoScoringLines(toml_path) {
     return out
 }
 
+// Short error summary for the end message: the failing process and cause,
+// plus the last lines of the task's error output (where the real reason
+// usually is, after any container download progress).
+def errorSummary(report) {
+    def all = report.toString().readLines()
+    def head = all.takeWhile { l ->
+        !(l.trim().startsWith('Command executed') || l.trim().startsWith('Command error') || l.trim().startsWith('Work dir'))
+    }.findAll { l -> l.trim() }
+    def tail = []
+    def i = all.findIndexOf { l -> l.trim().startsWith('Command error') }
+    if (i >= 0) {
+        def j = all.findIndexOf(i + 1) { l -> l.trim().startsWith('Work dir') }
+        def block = all.subList(i + 1, j > i ? j : all.size()).findAll { l -> l.trim() }
+        def last = block.size() > 3 ? block.subList(block.size() - 3, block.size()) : block
+        if (last) {
+            tail = ['Last lines of the task error output:'] + last.collect { l -> '  ' + l.trim() }
+        }
+    }
+    return (head.take(4) + tail).collect { l -> l.toString() }
+}
+
 def paramLines() {
     def ctr = workflow.container
     def dorado_img = (ctr instanceof Map) ? ctr['DORADO_DEMUX'] : ctr
@@ -123,11 +144,10 @@ workflow {
             ]
         } else {
             def resume_cmd = workflow.commandLine.contains('-resume') ? workflow.commandLine : "${workflow.commandLine} -resume"
-            def err = workflow.errorMessage ?: workflow.errorReport ?: ''
-            def err_lines = err.toString().readLines().findAll { l -> l.trim() }.take(4)
+            def err_lines = errorSummary(workflow.errorReport ?: workflow.errorMessage ?: '')
             lines = lines + [
                 '',
-                '  Error (first lines; full details in .nextflow.log):',
+                '  Error (summary; full details in pipeline_info/run_summary.txt and .nextflow.log):',
             ] + (err_lines ? err_lines.collect { l -> "    ${l}" } : ['    see .nextflow.log']) + [
                 "  Work dir                    : ${workflow.workDir}",
                 '',
