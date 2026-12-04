@@ -6,7 +6,7 @@ include { BAM_TO_FASTQ as  BAM_TO_FASTQ_for_bbduk        } from './modules/bam_t
 include { BAM_TO_FASTQ         } from './modules/bam_to_fastq.nf'
 include { EXTRACT_HEADER       } from './modules/extract_header.nf'
 include { REHEADER_READS       } from './modules/reheader_reads.nf'
-include { CUTADAPT_TRIM        } from './modules/cutadapt_trim.nf'
+include { CUTADAPT_FILTER      } from './modules/cutadapt_filter.nf'
 include { FILTER_BAM_BY_FASTQ  } from './modules/filter_bam_by_fastq.nf'
 include { FILTER_BAM_BY_FASTQ  as  FILTER_BAM_BY_FASTQ_for_bbduk } from './modules/filter_bam_by_fastq.nf'
 include { DEMUX_SUMMARIZE      } from './modules/demux_summarize.nf'
@@ -14,6 +14,85 @@ include { NANOSTAT             } from './modules/nanostat.nf'
 include { MULTIQC              } from './modules/multiQC.nf'
 include { READ_LENGTH          } from './modules/read_length.nf'
 include { NANOFILT             } from './modules/nanofilt.nf'
+
+// ---------------------------------------------------------------------
+// Run summary: the parameters used are printed once, at the start.
+// The end message reports only the result: status, timing, and where the
+// outputs are (success) or the error and resume command (failure).
+// ---------------------------------------------------------------------
+def doradoScoringLines(toml_path) {
+    def keys = ['max_barcode_penalty', 'min_barcode_penalty_dist', 'min_separation_only_dist',
+                'front_barcode_window', 'rear_barcode_window', 'midstrand_flank_score']
+    def out = []
+    def f = file(toml_path)
+    if (!f.exists()) {
+        return out
+    }
+    f.readLines().each { line ->
+        def l = line.trim()
+        keys.each { k ->
+            if (l.startsWith(k + ' ') || l.startsWith(k + '=')) {
+                out.add("    ${k.padRight(26)}: ${l.split('=', 2)[1].trim()}".toString())
+            }
+        }
+    }
+    return out
+}
+
+// Short error summary for the end message: the failing process and cause,
+// plus the last lines of the task's error output (where the real reason
+// usually is, after any container download progress).
+def errorSummary(report) {
+    def all = report.toString().readLines()
+    def head = all.takeWhile { l ->
+        !(l.trim().startsWith('Command executed') || l.trim().startsWith('Command error') || l.trim().startsWith('Work dir'))
+    }.findAll { l -> l.trim() }
+    def tail = []
+    def i = all.findIndexOf { l -> l.trim().startsWith('Command error') }
+    if (i >= 0) {
+        def j = all.findIndexOf(i + 1) { l -> l.trim().startsWith('Work dir') }
+        def block = all.subList(i + 1, j > i ? j : all.size()).findAll { l -> l.trim() }
+        def last = block.size() > 3 ? block.subList(block.size() - 3, block.size()) : block
+        if (last) {
+            tail = ['Last lines of the task error output:'] + last.collect { l -> '  ' + l.trim() }
+        }
+    }
+    return (head.take(4) + tail).collect { l -> l.toString() }
+}
+
+def paramLines() {
+    def ctr = workflow.container
+    def dorado_img = (ctr instanceof Map) ? ctr['DORADO_DEMUX'] : ctr
+    def lines = [
+        "  Parameters used",
+        "    data_type                 : ${params.data_type}",
+        "    input                     : ${params.input}",
+        "    outdir                    : ${params.outdir}",
+        "    pool_ID                   : ${params.pool_ID}",
+        "    barcodes                  : ${params.barcodes}",
+        "    arrangement_toml          : ${params.arrangement_toml}",
+        "",
+        "  Pre-demux filters",
+        "    me_filter (BBDuk)         : ${params.me_filter}" + (params.me_filter ? "  (me_hdist = ${params.me_hdist})" : ""),
+        "    quality_filter (NanoFilt) : ${params.quality_filter}" + (params.quality_filter ? "  (min_qscore = ${params.min_qscore})" : ""),
+        "",
+        "  Post-demux filter (CUTADAPT_FILTER)",
+        "    length_filter             : ${params.length_filter}",
+        "    error_rate (ME/P5)        : ${params.error_rate}",
+        "",
+        "  Dorado demux",
+        "    container                 : ${dorado_img ?: 'n/a'}",
+        "    kit / either-end          : sw / barcode at either end assigns the read",
+    ] + doradoScoringLines(params.arrangement_toml) + [
+        "",
+        "  Run",
+        "    pipeline revision         : ${workflow.revision ?: workflow.commitId ?: 'local / no git'}",
+        "    Nextflow                  : ${nextflow.version}",
+        "    profile                   : ${workflow.profile}",
+        "    command line              : ${workflow.commandLine}",
+    ]
+    return lines.collect { l -> l.toString() }
+}
 
 workflow {
 
@@ -27,6 +106,77 @@ workflow {
         error "Invalid --data_type '${params.data_type}'. Must be 'bam' or 'fastq'."
     }
 
+    def bar = '=' * 72
+    def start_text = (['', bar, '  ONT-LongPlex-Demux  —  run parameters', bar] + paramLines() + [bar, '']).join('\n')
+    log.info(start_text)
+
+    // ---------------------------------------------------------------
+    // End-of-run message (success or failure). Assigned this way so it
+    // works with both the classic and the strict (v2) Nextflow parser.
+    // ---------------------------------------------------------------
+    workflow.onComplete = {
+        def ok = workflow.success
+        def out = params.outdir
+        def s = workflow.stats
+        def lines = [
+            '', bar,
+            "  ONT-LongPlex-Demux  —  ${ok ? 'COMPLETED SUCCESSFULLY' : 'FAILED'}",
+            bar,
+            "  Run name                    : ${workflow.runName}",
+            "  Started                     : ${workflow.start}",
+            "  Finished                    : ${workflow.complete}",
+            "  Duration                    : ${workflow.duration}",
+            "  Tasks                       : ${s.succeededCount} succeeded, ${s.cachedCount} cached, ${s.failedCount} failed",
+            "  (parameters used: start of this log, and pipeline_info/run_parameters.txt)",
+        ]
+        if (ok) {
+            lines = lines + [
+                '',
+                '  Outputs',
+                "    Demux report              : ${out}/demux_summary/${params.pool_ID}_demux_report.csv",
+                "    Demuxed FASTQ             : ${out}/demuxed_fastq/  (flat copy: demuxed_fastq_flat/)",
+            ] + (params.data_type == 'bam' ? [
+                "    Demuxed BAM               : ${out}/demuxed_bam/  (flat copy: demuxed_bam_flat/)",
+            ] : []) + [
+                "    ME/P5-tagged (removed)    : ${out}/other/",
+                "    Read length plots         : ${out}/read_length/",
+                "    MultiQC                   : ${out}/multiQC/multiqc_report.html",
+            ]
+        } else {
+            def resume_cmd = workflow.commandLine.contains('-resume') ? workflow.commandLine : "${workflow.commandLine} -resume"
+            def err_lines = errorSummary(workflow.errorReport ?: workflow.errorMessage ?: '')
+            lines = lines + [
+                '',
+                '  Error (summary; full details in pipeline_info/run_summary.txt and .nextflow.log):',
+            ] + (err_lines ? err_lines.collect { l -> "    ${l}" } : ['    see .nextflow.log']) + [
+                "  Work dir                    : ${workflow.workDir}",
+                '',
+                '  After fixing the problem, resume with:',
+                "    ${resume_cmd}",
+            ]
+        }
+        lines = lines + [bar, '']
+        def end_text = lines.collect { l -> l.toString() }.join('\n')
+        log.info(end_text)
+
+        // Save run information to <outdir>/pipeline_info/ for troubleshooting.
+        // Never let a problem here change the run's result.
+        try {
+            def info_dir = file("${params.outdir}/pipeline_info")
+            info_dir.mkdirs()
+            file("${info_dir}/run_parameters.txt").text = start_text + '\n'
+            def err_full = ok ? '' : ('\n\nFull error report:\n' + (workflow.errorReport ?: workflow.errorMessage ?: 'n/a'))
+            file("${info_dir}/run_summary.txt").text = end_text + err_full + '\n'
+            def nf_log = file("${workflow.launchDir}/.nextflow.log")
+            if (nf_log.exists()) {
+                nf_log.copyTo(file("${info_dir}/nextflow.log"))
+            }
+            log.info("  Run information saved to: ${info_dir}/\n")
+        } catch (Exception e) {
+            log.warn("Could not write ${params.outdir}/pipeline_info: ${e.message}")
+        }
+    }
+
     use_bam = (params.data_type == 'bam')
 
     barcode_fasta    = file(params.barcodes)
@@ -38,14 +188,12 @@ workflow {
     //   --quality_filter true   run NanoFilt quality filter
     // ---------------------------------------------------------------
     def any_filter = params.me_filter || params.quality_filter
-    log.info "Pre-demux filters: ME filter (BBDuk, hdist=${params.me_hdist}) = ${params.me_filter ? 'ON' : 'OFF'}; " +
-             "quality filter (NanoFilt, Q>=${params.min_qscore}) = ${params.quality_filter ? 'ON' : 'OFF'}"
 
     // ================================================================
     //  BAM INPUT BRANCH — Step 0: raw BAM → FASTQ → [ME filter] → [NANOFILT] → filter raw BAM
     // ================================================================
     if (use_bam) {
-        log.info "data_type=bam  →  BAM input: BAM-to-FASTQ → [ME filter] → [nanofilt] → filter raw BAM → dorado demux (BAM) → BAM-to-FASTQ → cutadapt → filter demux-BAM by cutadapt-FASTQ read IDs"
+        log.info "data_type=bam  →  BAM input: BAM-to-FASTQ → [ME filter] → [nanofilt] → filter raw BAM → dorado demux (BAM) → BAM-to-FASTQ → cutadapt filter → filter demux-BAM by cutadapt-FASTQ read IDs"
 
         raw_bam_ch = channel.fromPath(params.input + "/*.bam")
                        .map { it -> tuple(it.baseName, it) }
@@ -89,7 +237,7 @@ workflow {
     //  FASTQ INPUT BRANCH — Step 0: [ME filter] → [NANOFILT]
     // ================================================================
     } else {
-        log.info "data_type=fastq  →  FASTQ input: [ME filter] → [nanofilt] → extract headers → dorado demux → reheader → cutadapt → FASTQ output only (no BAM created)"
+        log.info "data_type=fastq  →  FASTQ input: [ME filter] → [nanofilt] → extract headers → dorado demux → reheader → cutadapt filter → FASTQ output only (no BAM created)"
 
         raw_fastq_ch = channel.fromPath(params.input + "/*.fastq.gz")
                          .map { it -> tuple(it.baseName.replace(".fastq", ""), it) }
@@ -143,11 +291,11 @@ workflow {
         BAM_TO_FASTQ(bam_barcode_ch)
 
         // -----------------------------------------------------------
-        // Step 4 (BAM): Cutadapt trim on the converted FASTQ
+        // Step 4 (BAM): Cutadapt filter (length + residual ME/P5) on the converted FASTQ
         // -----------------------------------------------------------
-        CUTADAPT_TRIM(BAM_TO_FASTQ.out.fastq)
+        CUTADAPT_FILTER(BAM_TO_FASTQ.out.fastq)
 
-        base_trimmed_ch = CUTADAPT_TRIM.out.fq
+        base_trimmed_ch = CUTADAPT_FILTER.out.fq
                           .flatMap { it -> ( it in List ) ? it : [it] }
                           .filter { fq -> !fq.name.contains('tagged') && fq.size() > 20 }
 
@@ -192,11 +340,11 @@ workflow {
         REHEADER_READS(fastq_barcode_ch, merged_tags)
 
         // -----------------------------------------------------------
-        // Step 5 (FASTQ): Cutadapt trim — on reheadered FASTQ
+        // Step 5 (FASTQ): Cutadapt filter (length + residual ME/P5) on reheadered FASTQ
         // -----------------------------------------------------------
-        CUTADAPT_TRIM(REHEADER_READS.out.fq)
+        CUTADAPT_FILTER(REHEADER_READS.out.fq)
 
-        trimmed_ch = CUTADAPT_TRIM.out.fq
+        trimmed_ch = CUTADAPT_FILTER.out.fq
                        .flatMap { it ->  ( it in List ) ? it : [it] }
                        .map { fq -> tuple(fq.baseName.replace(".fastq", ""), fq) }
 
@@ -205,9 +353,9 @@ workflow {
 
 
     // ---------------------------------------------------------------
-    // Step 6: Downstream QC — runs on trimmed FASTQ (both branches)
+    // Step 6: Downstream QC — runs on filtered FASTQ (both branches)
     // ---------------------------------------------------------------
-    DEMUX_SUMMARIZE(CUTADAPT_TRIM.out.fq.collect())
+    DEMUX_SUMMARIZE(CUTADAPT_FILTER.out.fq.collect())
 
     valid_ids_ch = DEMUX_SUMMARIZE.out
                     .splitCsv()

@@ -39,7 +39,9 @@ rear_only_barcodes = false
 [scoring]
 max_barcode_penalty = 1
 min_barcode_penalty_dist = 1
-min_separation_only_dist = 1
+# Used when the best barcode has penalty > max_barcode_penalty: classify only if it
+# beats the second-best barcode by >= 2 edits (1 let low-confidence calls through).
+min_separation_only_dist = 2
 flank_left_pad = 0
 flank_right_pad = 0
 front_barcode_window = 175

@@ -20,7 +20,7 @@ digraph workflow {
   DORADO_FASTQ         [label="DORADO_DEMUX (emit-fastq)"]
   COMBINE_FASTQ        [label="COMBINE_BARCODES"]
   REHEADER             [label="REHEADER_READS"]
-  CUTADAPT_FASTQ       [label="CUTADAPT_TRIM"]
+  CUTADAPT_FASTQ       [label="CUTADAPT_FILTER"]
 
   // ── BAM branch ───────────────────────────────────────────
   BAM_TO_FASTQ_BBDUK   [label="BAM_TO_FASTQ\n(for ME check)"]
@@ -30,7 +30,7 @@ digraph workflow {
   DORADO_BAM           [label="DORADO_DEMUX (no-emit-fastq)"]
   COMBINE_BAM          [label="COMBINE_BARCODES_BAM"]
   BAM_TO_FASTQ         [label="BAM_TO_FASTQ"]
-  CUTADAPT_BAM         [label="CUTADAPT_TRIM"]
+  CUTADAPT_BAM         [label="CUTADAPT_FILTER"]
   FILTER_BAM           [label="FILTER_BAM_BY_FASTQ"]
 
   // ── Shared output + QC ───────────────────────────────────
