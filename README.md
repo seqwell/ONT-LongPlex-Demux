@@ -182,16 +182,16 @@ The two pre-demux filters are off by default and can each be turned on (`--me_fi
 |---|---|
 | CHECK_ME_BBDUK | `quay.io/biocontainers/bbtools:39.01--h5c4e2a8_1` |
 | DORADO_DEMUX | `ontresearch/dorado:sha9809639e07a927bcc0f584dadd5e59674cf59f3f` (dorado 2.1.1) |
-| COMBINE_BARCODES | `ubuntu:20.04` |
+| COMBINE_BARCODES | `seqwell/python:v2.1` |
 | COMBINE_BARCODES_BAM | `quay.io/biocontainers/samtools:1.21--h50ea8bc_0` |
 | EXTRACT_HEADER | `quay.io/biocontainers/pysam:0.22.0--py39hcada746_0` |
-| REHEADER_READS | `seqwell/python:v2.0` |
+| REHEADER_READS | `seqwell/python:v2.1` |
 | CUTADAPT_FILTER | `quay.io/biocontainers/cutadapt:5.0--py310h1fe012e_0` |
 | BAM_TO_FASTQ | `quay.io/biocontainers/samtools:1.21--h50ea8bc_0` |
 | FILTER_BAM_BY_FASTQ | `quay.io/biocontainers/samtools:1.21--h50ea8bc_0` |
 | NANOFILT | `quay.io/biocontainers/nanofilt:2.8.0--py_0` |
-| DEMUX_SUMMARIZE | `ubuntu:20.04` |
-| READ_LENGTH | `seqwell/python:v2.0` |
+| DEMUX_SUMMARIZE | `seqwell/python:v2.1` |
+| READ_LENGTH | `seqwell/python:v2.1` |
 | NANOSTAT | `quay.io/biocontainers/nanostat:1.6.0--pyhdfd78af_0` |
 | MULTIQC | `quay.io/biocontainers/multiqc:1.25.1--pyhdfd78af_0` |
 
@@ -329,9 +329,22 @@ nextflow run main.nf \
 The pipeline prints two summaries to the console and to `.nextflow.log`:
 
 - **At the start:** the parameters used. That covers input, output, pool ID, barcode files, the pre-demux filters (on/off and their thresholds), the CUTADAPT_FILTER settings, the Dorado container, and the scoring values read from `arrangement.toml`. It also prints the pipeline revision, Nextflow version, profile and command line.
-- **At the end:** whether the run completed or failed, start and finish times, duration and task counts, plus the same parameters.
+- **At the end:** whether the run completed or failed, start and finish times, duration and task counts. Parameters are not repeated.
   - On success, it lists where each output is (demux report, FASTQ, BAM, ME/P5-tagged reads, read-length plots, MultiQC).
   - On failure, it shows the first lines of the error, the work directory, and the command to resume with `-resume`.
+
+Both messages are also saved, with a copy of `.nextflow.log` and Nextflow's execution report, timeline, trace and DAG, in `<outdir>/pipeline_info/`. This happens whether the run succeeds or fails.
+
+### Reporting a problem
+
+If a run fails or the results look wrong, zip the `pipeline_info` folder and send it to seqWell:
+
+```bash
+cd <outdir>
+zip -r pipeline_info.zip pipeline_info
+```
+
+It holds the parameters, the error, the full Nextflow log and per-task details. It contains no sequencing reads.
 
 ## Expected Outputs
 
@@ -365,6 +378,14 @@ output_directory/
 │   └── ...
 ├── multiqc/
 │   └── multiqc_report.html                 # Aggregated MultiQC report
+├── pipeline_info/                          # Run information; send this folder when reporting a problem
+│   ├── run_parameters.txt                  # Parameters used (same as the start-of-run message)
+│   ├── run_summary.txt                     # End-of-run message; on failure also the full error report
+│   ├── nextflow.log                        # Copy of .nextflow.log for this run
+│   ├── execution_report.html               # Nextflow execution report (per-task resources)
+│   ├── execution_timeline.html             # Nextflow timeline
+│   ├── execution_trace.txt                 # Per-task status, exit code, time, memory
+│   └── pipeline_dag.html                   # Pipeline graph
 └── other/
     └── ME_tagged_fastq/
         ├── barcode001.ME.tagged.fastq.gz   # Reads with residual ME adapter (excluded)

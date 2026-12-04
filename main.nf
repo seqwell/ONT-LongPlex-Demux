@@ -16,8 +16,9 @@ include { READ_LENGTH          } from './modules/read_length.nf'
 include { NANOFILT             } from './modules/nanofilt.nf'
 
 // ---------------------------------------------------------------------
-// Run summary: printed at the start (parameters used) and at the end
-// (status, timing, parameters used, where the outputs are).
+// Run summary: the parameters used are printed once, at the start.
+// The end message reports only the result: status, timing, and where the
+// outputs are (success) or the error and resume command (failure).
 // ---------------------------------------------------------------------
 def doradoScoringLines(toml_path) {
     def keys = ['max_barcode_penalty', 'min_barcode_penalty_dist', 'min_separation_only_dist',
@@ -85,7 +86,8 @@ workflow {
     }
 
     def bar = '=' * 72
-    log.info((['', bar, '  ONT-LongPlex-Demux  —  run parameters', bar] + paramLines() + [bar, '']).join('\n'))
+    def start_text = (['', bar, '  ONT-LongPlex-Demux  —  run parameters', bar] + paramLines() + [bar, '']).join('\n')
+    log.info(start_text)
 
     // ---------------------------------------------------------------
     // End-of-run message (success or failure). Assigned this way so it
@@ -104,8 +106,8 @@ workflow {
             "  Finished                    : ${workflow.complete}",
             "  Duration                    : ${workflow.duration}",
             "  Tasks                       : ${s.succeededCount} succeeded, ${s.cachedCount} cached, ${s.failedCount} failed",
-            '',
-        ] + paramLines()
+            "  (parameters used: start of this log, and pipeline_info/run_parameters.txt)",
+        ]
         if (ok) {
             lines = lines + [
                 '',
@@ -134,7 +136,25 @@ workflow {
             ]
         }
         lines = lines + [bar, '']
-        log.info(lines.collect { l -> l.toString() }.join('\n'))
+        def end_text = lines.collect { l -> l.toString() }.join('\n')
+        log.info(end_text)
+
+        // Save run information to <outdir>/pipeline_info/ for troubleshooting.
+        // Never let a problem here change the run's result.
+        try {
+            def info_dir = file("${params.outdir}/pipeline_info")
+            info_dir.mkdirs()
+            file("${info_dir}/run_parameters.txt").text = start_text + '\n'
+            def err_full = ok ? '' : ('\n\nFull error report:\n' + (workflow.errorReport ?: workflow.errorMessage ?: 'n/a'))
+            file("${info_dir}/run_summary.txt").text = end_text + err_full + '\n'
+            def nf_log = file("${workflow.launchDir}/.nextflow.log")
+            if (nf_log.exists()) {
+                nf_log.copyTo(file("${info_dir}/nextflow.log"))
+            }
+            log.info("  Run information saved to: ${info_dir}/\n")
+        } catch (Exception e) {
+            log.warn("Could not write ${params.outdir}/pipeline_info: ${e.message}")
+        }
     }
 
     use_bam = (params.data_type == 'bam')
